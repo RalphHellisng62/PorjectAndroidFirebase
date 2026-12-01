@@ -1,6 +1,7 @@
 package com.franlop.android_firebase.ui.screens
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -62,14 +64,32 @@ import com.franlop.android_firebase.utils.AnalyticsManager
 import com.franlop.android_firebase.utils.AuthManager
 import com.franlop.android_firebase.utils.FirestoreManager
 import com.franlop.android_firebase.utils.RealtimeManager
+import com.google.firebase.Firebase
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.crashlytics.setCustomKeys
+import com.google.firebase.remoteconfig.ConfigUpdate
+import com.google.firebase.remoteconfig.ConfigUpdateListener
+import com.google.firebase.remoteconfig.FirebaseRemoteConfig
+import com.google.firebase.remoteconfig.FirebaseRemoteConfigException
+import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings
+import com.google.firebase.remoteconfig.get
+import com.google.firebase.remoteconfig.remoteConfig
+
+
+private lateinit var mFirebaseRemoteConfig: FirebaseRemoteConfig
+private var welcomeMessage by mutableStateOf("Bienvenidx")
+private var isButtonVisible by mutableStateOf(true)
+
+val WELCOME_MESSAGE_KEY = "welcome_message"
+val IS_BUTTON_VISIBLE_KEY = "is_button_visible"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(analytics: AnalyticsManager, auth: AuthManager, navigation: NavController) {
     analytics.logScreenView(screenName = Routes.Home.route)
     val bottomNavController = rememberNavController()
+
+    initRemoteConfig()
 
     val user = auth.getCurrentUser()
 
@@ -120,7 +140,7 @@ fun HomeScreen(analytics: AnalyticsManager, auth: AuthManager, navigation: NavCo
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = if (!user?.displayName.isNullOrEmpty()) "Hola ${user.displayName}" else "Bienvenidx",
+                                text = if (!user?.displayName.isNullOrEmpty()) "Hola ${user.displayName}" else welcomeMessage,
                                 fontSize = 20.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -153,7 +173,8 @@ fun HomeScreen(analytics: AnalyticsManager, auth: AuthManager, navigation: NavCo
 
                             throw RuntimeException("Error forzado desde HomeScreen")
 
-                        }
+                        },
+                        modifier = Modifier.alpha(if (isButtonVisible) 1f else 0f)
                     ) {
                         Icon(Icons.Default.Warning , contentDescription = "Forzar Error")
                     }
@@ -181,6 +202,52 @@ fun HomeScreen(analytics: AnalyticsManager, auth: AuthManager, navigation: NavCo
             BottomNavGraph(navController = bottomNavController, context = context, authManager = auth)
         }
     }
+}
+
+fun initRemoteConfig() {
+    mFirebaseRemoteConfig = Firebase.remoteConfig
+    val configSettings: FirebaseRemoteConfigSettings = FirebaseRemoteConfigSettings.Builder()
+        .setMinimumFetchIntervalInSeconds(3600)
+        .build()
+    mFirebaseRemoteConfig.setConfigSettingsAsync(configSettings)
+    mFirebaseRemoteConfig.setDefaultsAsync(R.xml.remote_config_defaults)
+
+    mFirebaseRemoteConfig.addOnConfigUpdateListener(object : ConfigUpdateListener {
+        override fun onUpdate(configUpdate: ConfigUpdate) {
+            Log.d("HomeScreen", "Update keys: " + configUpdate.updatedKeys)
+            if(configUpdate.updatedKeys.contains(IS_BUTTON_VISIBLE_KEY) || configUpdate.updatedKeys.contains(WELCOME_MESSAGE_KEY))
+              mFirebaseRemoteConfig.activate().addOnCompleteListener {
+                  displayWelcomeMessage()
+              }
+
+        }
+
+
+
+        override fun onError(error: FirebaseRemoteConfigException) {
+
+        }
+    })
+
+    fetchWelcomeMessage()
+
+}
+
+fun fetchWelcomeMessage() {
+    mFirebaseRemoteConfig.fetchAndActivate()
+        .addOnCompleteListener { task ->
+            if (task.isSuccessful) {
+                val updated = task.result
+                println("Parametros actualizados: $updated")
+            } else {
+                println("Fetch failded")
+            }
+        }
+}
+
+fun displayWelcomeMessage() {
+    welcomeMessage = mFirebaseRemoteConfig[WELCOME_MESSAGE_KEY].asString()
+    isButtonVisible = mFirebaseRemoteConfig[IS_BUTTON_VISIBLE_KEY].asBoolean()
 }
 
 @Composable
